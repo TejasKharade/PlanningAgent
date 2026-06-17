@@ -1,47 +1,38 @@
-from datetime import date
-from dotenv import load_dotenv
+from pathlib import Path
 
-load_dotenv()
+from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.middleware.cors import CORSMiddleware
 
-from app.graph.graph import app
+from app.api.routes import router
 
+app = FastAPI(
+    title="Planning Agent API",
+    version="1.0.0"
+)
 
-def run(topic: str, as_of: str | None = None):
-    if as_of is None:
-        as_of = date.today().isoformat()
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
-    out = app.invoke(
-        {
-            "topic": topic,
-            "mode": "",
-            "needs_research": False,
-            "queries": [],
-            "evidence": [],
-            "plan": None,
-            "as_of": as_of,
-            "recency_days": 7,
-            "sections": [],
-            "final": "",
-        }
-    )
+app.include_router(router)
 
-    plan = out["plan"]
-    print("\n" + "=" * 100)
-    print("TOPIC:", topic)
-    print("AS_OF:", out.get("as_of"), "RECENCY_DAYS:", out.get("recency_days"))
-    print("MODE:", out.get("mode"))
-    print("BLOG_KIND:", plan.blog_kind)
-    print("NEEDS_RESEARCH:", out.get("needs_research"))
-    print("QUERIES:", (out.get("queries") or [])[:6])
-    print("EVIDENCE_COUNT:", len(out.get("evidence", [])))
-    if out.get("evidence"):
-        print("EVIDENCE_SAMPLE:", [e.model_dump() for e in out["evidence"][:2]])
-    print("TASKS:", len(plan.tasks))
-    print("SAVED_MD_CHARS:", len(out.get("final", "")))
-    print("=" * 100 + "\n")
+BASE_DIR = Path(__file__).resolve().parent.parent
 
-    return out
+frontend_dir = BASE_DIR / "frontend"
+
+app.mount(
+    "/static",
+    StaticFiles(directory=frontend_dir),
+    name="static"
+)
 
 
-if __name__ == "__main__":
-    run("Write a blog on Self Attention")
+@app.get("/")
+def serve_frontend():
+    return FileResponse(frontend_dir / "index.html")

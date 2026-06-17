@@ -3,6 +3,17 @@ from typing import List, Literal, Optional
 from pydantic import BaseModel, Field
 
 
+from pydantic import BaseModel
+
+
+class BlogRequest(BaseModel):
+    topic: str
+
+
+class BlogResponse(BaseModel):
+    topic: str
+    blog: str
+
 class Task(BaseModel):
     id: int
     title: str
