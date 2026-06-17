@@ -1,40 +1,22 @@
-from langchain_ollama import ChatOllama
-from langchain_core.messages import SystemMessage, HumanMessage
+import re
+from pathlib import Path
 
-review_llm = ChatOllama(
-    model="qwen2.5:3b",
-    temperature=0.2
-)
 
-def reducer(state):
+def reducer_node(state: dict) -> dict:
+    plan = state["plan"]
+    if plan is None:
+        raise ValueError("Reducer called without a plan.")
 
-    title = state["plan"].blog_title
+    ordered_sections = [md for _, md in sorted(state["sections"], key=lambda x: x[0])]
+    body = "\n\n".join(ordered_sections).strip()
+    final_md = f"# {plan.blog_title}\n\n{body}\n"
 
-    body = "\n\n".join(state["sections"])
+    outputs_dir = Path("outputs")
+    outputs_dir.mkdir(exist_ok=True)
 
-    draft_blog = f"# {title}\n\n{body}"
+    safe_name = "".join(c if c.isalnum() or c in (" ", "_", "-") else "" for c in plan.blog_title)
+    safe_name = re.sub(r"\s+", "_", safe_name.strip().lower()) or "blog"
+    output_path = outputs_dir / f"{safe_name}.md"
+    output_path.write_text(final_md, encoding="utf-8")
 
-    reviewed_blog = review_llm.invoke(
-        [
-            SystemMessage(
-                content="""
-You are an expert blog editor.
-
-Improve:
-- grammar
-- flow
-- transitions
-- readability
-
-Return the complete improved blog.
-"""
-            ),
-            HumanMessage(
-                content=draft_blog
-            )
-        ]
-    ).content
-
-    return {
-        "final": reviewed_blog
-    }
+    return {"final": final_md}

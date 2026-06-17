@@ -1,42 +1,85 @@
+from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_ollama import ChatOllama
 
-from langchain_core.messages import (
-    SystemMessage,
-    HumanMessage
-)
+from app.schemas import EvidenceItem, Plan, Task
 
 llm = ChatOllama(
     model="qwen2.5:3b",
-    temperature=0.7
+    temperature=0.7,
 )
 
-def worker(payload):
 
-    task = payload["task"]
+def worker_node(payload: dict) -> dict:
+    task = Task(**payload["task"])
+    plan = Plan(**payload["plan"])
+    evidence = [EvidenceItem(**e) for e in payload.get("evidence", [])]
     topic = payload["topic"]
+    mode = payload.get("mode", "closed_book")
+    as_of = payload.get("as_of")
+    recency_days = payload.get("recency_days")
 
-    response = llm.invoke(
+    bullets_text = "\n- " + "\n- ".join(task.bullets)
+
+    evidence_text = ""
+    if evidence:
+        evidence_text = "\n".join(
+            f"- {e.title} | {e.url} | {e.published_at or 'date:unknown'}"
+            for e in evidence[:20]
+        )
+
+    section_md = llm.invoke(
         [
             SystemMessage(
-                content=
-                "Write one markdown section."
+                content=(
+                    "You are a senior technical writer and developer advocate. Write ONE section of a technical blog post in Markdown.\n\n"
+                    "Hard constraints:\n"
+                    "- Follow the provided Goal and cover ALL Bullets in order.\n"
+                    "- Stay close to Target words (±15%).\n"
+                    "- Output ONLY the section content in Markdown.\n"
+                    "- Start with a '## <Section Title>' heading.\n\n"
+                    "Scope guard:\n"
+                    "- If blog_kind == 'news_roundup': do NOT turn this into a tutorial/how-to guide.\n"
+                    "  Do NOT teach web scraping, RSS, automation, or how to fetch news unless bullets explicitly ask for it.\n"
+                    "  Focus on summarizing events and implications.\n\n"
+                    "Grounding policy:\n"
+                    "- If mode == open_book:\n"
+                    "  - Do NOT introduce any specific event/company/model/funding/policy claim unless it is supported by provided Evidence URLs.\n"
+                    "  - For each supported claim, attach a source as a Markdown link: ([Source](URL)).\n"
+                    "  - Only use URLs provided in Evidence.\n"
+                    "  - If a claim is not supported, write: \"Not found in provided sources.\"\n"
+                    "- If requires_citations == true:\n"
+                    "  - For outside-world claims, cite Evidence URLs the same way.\n"
+                    "- Evergreen reasoning is okay without citations unless requires_citations is true.\n\n"
+                    "Code:\n"
+                    "- If requires_code == true, include at least one minimal, correct code snippet relevant to the bullets.\n\n"
+                    "Style:\n"
+                    "- Short paragraphs, bullets where helpful, code fences for code.\n"
+                    "- Avoid fluff.\n"
+                    "- Be precise and implementation-oriented."
+                )
             ),
             HumanMessage(
-                content=f"""
-                Topic: {topic}
-
-                Section:
-                {task.title}
-
-                Brief:
-                {task.brief}
-
-                Return only markdown.
-                """
-            )
+                content=(
+                    f"Blog title: {plan.blog_title}\n"
+                    f"Audience: {plan.audience}\n"
+                    f"Tone: {plan.tone}\n"
+                    f"Blog kind: {plan.blog_kind}\n"
+                    f"Constraints: {plan.constraints}\n"
+                    f"Topic: {topic}\n"
+                    f"Mode: {mode}\n"
+                    f"As-of: {as_of} (recency_days={recency_days})\n\n"
+                    f"Section title: {task.title}\n"
+                    f"Goal: {task.goal}\n"
+                    f"Target words: {task.target_words}\n"
+                    f"Tags: {task.tags}\n"
+                    f"requires_research: {task.requires_research}\n"
+                    f"requires_citations: {task.requires_citations}\n"
+                    f"requires_code: {task.requires_code}\n"
+                    f"Bullets:{bullets_text}\n\n"
+                    f"Evidence (ONLY use these URLs when citing):\n{evidence_text}\n"
+                )
+            ),
         ]
-    )
+    ).content.strip()
 
-    return {
-        "sections": [response.content]
-    }
+    return {"sections": [(task.id, section_md)]}
